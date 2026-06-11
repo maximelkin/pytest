@@ -937,8 +937,9 @@ class FixtureLookupError(LookupError):
             available = set()
             parent = self.request._pyfuncitem.parent
             assert parent is not None
+            parent_nodes = set(parent.iter_parents())
             for name, fixturedefs in fm._arg2fixturedefs.items():
-                faclist = list(fm._matchfactories(fixturedefs, parent))
+                faclist = list(fm._matchfactories(fixturedefs, parent_nodes))
                 if faclist:
                     available.add(name)
             if self.argname in available:
@@ -1864,13 +1865,17 @@ class FixtureManager:
 
         arg2fixturedefs: dict[str, Sequence[FixtureDef[Any]]] = {}
 
+        parent_nodes = set(parentnode.iter_parents())
+
         def getfixturedefs(argname: str) -> Sequence[FixtureDef[Any]] | None:
             if argname in ignore_args:
                 return None
 
             fixturedefs = arg2fixturedefs.get(argname)
             if not fixturedefs:
-                fixturedefs = self.getfixturedefs(argname, parentnode)
+                fixturedefs = self.getfixturedefs(
+                    argname, parentnode, _parent_nodes=parent_nodes
+                )
                 if not fixturedefs:
                     # Fixture not defined or not visible (will error during runtest).
                     return None
@@ -2119,7 +2124,11 @@ class FixtureManager:
                 )
 
     def getfixturedefs(
-        self, argname: str, node: nodes.Node
+        self,
+        argname: str,
+        node: nodes.Node,
+        *,
+        _parent_nodes: set[nodes.Node] | NotSetType = NOTSET,
     ) -> Sequence[FixtureDef[Any]] | None:
         """Get FixtureDefs for a fixture name which are applicable
         to a given node.
@@ -2136,13 +2145,17 @@ class FixtureManager:
             fixturedefs = self._arg2fixturedefs[argname]
         except KeyError:
             return None
-        return tuple(self._matchfactories(fixturedefs, node))
+
+        if _parent_nodes is NOTSET:
+            parent_nodes = set(node.iter_parents())
+        else:
+            parent_nodes = _parent_nodes
+        return tuple(self._matchfactories(fixturedefs, parent_nodes))
 
     def _matchfactories(
-        self, fixturedefs: Iterable[FixtureDef[Any]], node: nodes.Node
+        self, fixturedefs: Iterable[FixtureDef[Any]], parent_nodes: set[nodes.Node]
     ) -> Iterator[FixtureDef[Any]]:
-        # Collect parent nodes and their IDs for matching
-        parent_nodes = set(node.iter_parents())
+        # Collect parent nodes IDs for matching
         parentnodeids = {n.nodeid for n in parent_nodes}
 
         for fixturedef in fixturedefs:
